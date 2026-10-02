@@ -81,7 +81,7 @@ type Client struct {
 	// client-specific information without needing a separate structure.
 
 	// Patch server only; file list for tracking which files need updating.
-	FilesToUpdate map[int]interface{}
+	FilesToUpdate map[uint32]*PatchEntry
 	// Character server only; cached guildcard data for sending in chunked transfer.
 	GuildcardData []byte
 }
