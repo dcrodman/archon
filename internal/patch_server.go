@@ -347,8 +347,8 @@ func updateClientFile(ctx context.Context, c *Client, entry *PatchEntry) error {
 
 	// Divide the file into chunks and send each one.
 	var (
-		chunks   uint32 = (entry.Size / MaxPatchFileChunkSize)
-		chunkBuf        = make([]byte, MaxPatchFileChunkSize)
+		chunks   = (entry.Size / MaxPatchFileChunkSize)
+		chunkBuf = make([]byte, MaxPatchFileChunkSize)
 	)
 	if entry.Size%MaxPatchFileChunkSize > 0 {
 		chunks++
