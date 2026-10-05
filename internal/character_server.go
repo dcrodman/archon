@@ -93,11 +93,11 @@ func (s *CharacterServer) Handle(ctx context.Context, c *Client, data []byte) er
 		UnmarshalStruct(data, &chunkReq)
 		err = s.handleGuildcardChunk(ctx, c, &chunkReq)
 	case commands.ParameterHeaderReqType:
-		err = SendParameterHeader(ctx, c, uint32(len(requiredClientFiles)), paramHeaderData)
+		err = SendParameterFilesIndex(ctx, c, uint32(len(requiredClientFiles)), ParamFileHeaderData)
 	case commands.ParameterChunkReqType:
 		var pkt commands.BBHeader
 		UnmarshalStruct(data, &pkt)
-		err = SendParameterChunk(ctx, c, paramChunkData[int(pkt.Flags)], pkt.Flags)
+		err = SendParameterChunk(ctx, c, ParamFileChunkData[int(pkt.Flags)], pkt.Flags)
 	case commands.SetFlagType:
 		// Ignored.
 	case commands.CharacterSummaryType:
@@ -429,7 +429,7 @@ func (s *CharacterServer) handleGuildcardChunk(ctx context.Context, c *Client, c
 }
 
 // Maximum size of a block of parameter or guildcard data.
-const maxDataChunkSize = 0x6800
+const MaxParamDataChunkSize = 0x6800
 
 func SendGuildcardChunk(ctx context.Context, c *Client, chunkNum uint32) error {
 	pkt := &commands.GuildcardChunk{
@@ -438,11 +438,11 @@ func SendGuildcardChunk(ctx context.Context, c *Client, chunkNum uint32) error {
 	}
 
 	// The client will only accept 0x6800 bytes of a chunk per command.
-	offset := uint16(chunkNum) * maxDataChunkSize
+	offset := uint16(chunkNum) * MaxParamDataChunkSize
 	remaining := uint16(len(c.GuildcardData)) - offset
 
-	if remaining > maxDataChunkSize {
-		pkt.Data = c.GuildcardData[offset : offset+maxDataChunkSize]
+	if remaining > MaxParamDataChunkSize {
+		pkt.Data = c.GuildcardData[offset : offset+MaxParamDataChunkSize]
 	} else {
 		pkt.Data = c.GuildcardData[offset:]
 	}
@@ -450,10 +450,10 @@ func SendGuildcardChunk(ctx context.Context, c *Client, chunkNum uint32) error {
 	return c.Send(ctx, pkt)
 }
 
-func SendParameterHeader(ctx context.Context, c *Client, numEntries uint32, entries []byte) error {
+func SendParameterFilesIndex(ctx context.Context, c *Client, numEntries uint32, entries []byte) error {
 	return c.Send(ctx, &commands.ParameterHeader{
 		Header: commands.BBHeader{
-			Type:  commands.ParameterHeaderType,
+			Type:  commands.ParameterIndexType,
 			Flags: numEntries,
 		},
 		Entries: entries,

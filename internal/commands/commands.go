@@ -687,7 +687,7 @@ type GuildcardChunkRequest struct {
 }
 
 // Parameter header containing details about the param files we're about to send.
-const ParameterHeaderType = 0x01EB
+const ParameterIndexType = 0x01EB
 
 type ParameterHeader struct {
 	Header  BBHeader
