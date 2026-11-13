@@ -11,6 +11,37 @@ import (
 // Amount of meseta new characters are given when created.
 const StartingMeseta = 300
 
+// Starting inventory defaults for new characters.
+var (
+	// DefaultInventory is the default item set for all characters, regardless of class.
+	// It consists of monofluids, monomates, a frame, and a mag.
+	DefaultInventory = []commands.CharacterInventoryItem{
+		{Item: NewItemData(0x0301000000040000, 0)},
+		{Item: NewItemData(0x0300000000040000, 0)},
+		{Item: NewItemData(0x0101000000000000, 0), Flags: commands.ItemFlagEquipped},
+	}
+
+	DefaultMag = commands.CharacterInventoryItem{
+		Item: NewItemData(0x02000500F4010000, 0x0000000028000012), Flags: commands.ItemFlagEquipped,
+	}
+
+	// DefaultWeaponsByClass are the class specific starting weapons, in canonical order of class.
+	DefaultWeaponsByClass = [][]commands.CharacterInventoryItem{
+		{{Item: NewItemData(0x0001000000000000, 0), Flags: commands.ItemFlagEquipped}},
+		{{Item: NewItemData(0x0001000000000000, 0), Flags: commands.ItemFlagEquipped}},
+		{{Item: NewItemData(0x0001000000000000, 0), Flags: commands.ItemFlagEquipped}},
+		{{Item: NewItemData(0x0006000000000000, 0), Flags: commands.ItemFlagEquipped}},
+		{{Item: NewItemData(0x0006000000000000, 0), Flags: commands.ItemFlagEquipped}},
+		{{Item: NewItemData(0x0006000000000000, 0), Flags: commands.ItemFlagEquipped}},
+		{{Item: NewItemData(0x000A000000000000, 0), Flags: commands.ItemFlagEquipped}},
+		{{Item: NewItemData(0x000A000000000000, 0), Flags: commands.ItemFlagEquipped}},
+		{{Item: NewItemData(0x000A000000000000, 0), Flags: commands.ItemFlagEquipped}},
+		{{Item: NewItemData(0x0001000000000000, 0), Flags: commands.ItemFlagEquipped}},
+		{{Item: NewItemData(0x000A000000000000, 0), Flags: commands.ItemFlagEquipped}},
+		{{Item: NewItemData(0x0006000000000000, 0), Flags: commands.ItemFlagEquipped}},
+	}
+)
+
 // NewItemData creates a new ItemData representing the item literal defined by first
 // and second. Since the full item data is a total of 16 bytes (12 bytes for all items
 // and an additional 4 for mags and meseta), first is copied as-is into the high
@@ -22,34 +53,6 @@ func NewItemData(first, second uint64) commands.ItemData {
 	binary.BigEndian.PutUint32(item.Data[8:12], uint32(second>>32))
 	binary.BigEndian.PutUint32(item.Data2[:], uint32(second))
 	return item
-}
-
-// DefaultInventory is the default item set for all characters, regardless of class.
-// It consists of monofluids, monomates, a frame, and a mag.
-var DefaultInventory = []commands.CharacterInventoryItem{
-	{Item: NewItemData(0x0301000000040000, 0)},
-	{Item: NewItemData(0x0300000000040000, 0)},
-	{Item: NewItemData(0x0101000000000000, 0), Flags: commands.ItemFlagEquipped},
-}
-
-var DefaultMag = commands.CharacterInventoryItem{
-	Item: NewItemData(0x02000500F4010000, 0x0000000028000012), Flags: commands.ItemFlagEquipped,
-}
-
-// DefaultWeaponsByClass are the class specific starting weapons, in canonical order of class.
-var DefaultWeaponsByClass = [][]commands.CharacterInventoryItem{
-	{{Item: NewItemData(0x0001000000000000, 0), Flags: commands.ItemFlagEquipped}},
-	{{Item: NewItemData(0x0001000000000000, 0), Flags: commands.ItemFlagEquipped}},
-	{{Item: NewItemData(0x0001000000000000, 0), Flags: commands.ItemFlagEquipped}},
-	{{Item: NewItemData(0x0006000000000000, 0), Flags: commands.ItemFlagEquipped}},
-	{{Item: NewItemData(0x0006000000000000, 0), Flags: commands.ItemFlagEquipped}},
-	{{Item: NewItemData(0x0006000000000000, 0), Flags: commands.ItemFlagEquipped}},
-	{{Item: NewItemData(0x000A000000000000, 0), Flags: commands.ItemFlagEquipped}},
-	{{Item: NewItemData(0x000A000000000000, 0), Flags: commands.ItemFlagEquipped}},
-	{{Item: NewItemData(0x000A000000000000, 0), Flags: commands.ItemFlagEquipped}},
-	{{Item: NewItemData(0x0001000000000000, 0), Flags: commands.ItemFlagEquipped}},
-	{{Item: NewItemData(0x000A000000000000, 0), Flags: commands.ItemFlagEquipped}},
-	{{Item: NewItemData(0x0006000000000000, 0), Flags: commands.ItemFlagEquipped}},
 }
 
 type ItemTableEntry struct {
@@ -92,12 +95,15 @@ type RareDropEntry struct {
 	Area        uint32 // Only used for box drops, not enemies.
 }
 
+// Item tables for drop computation.
+// All keyed by [episode][difficulty][section ID].
 var (
-	// Keyed by [episode][difficulty][section ID].
-	ItemTables          = make([][][]ItemTableEntry, len(ptEpisodes))
-	ChallengeItemTables = make([][][]ItemTableEntry, len(ptEpisodes))
-	RareItemTables      = make([][][]RareTableEntry, len(ptEpisodes))
+	ItemTables          [][][]ItemTableEntry
+	ChallengeItemTables [][][]ItemTableEntry
+	RareItemTables      [][][]RareTableEntry
+)
 
+var (
 	// Constants used for parsing the contents of GSL archives.
 	ptModes        = []string{"", "c"}
 	ptEpisodes     = []string{"", "l", "bb"}
@@ -105,8 +111,8 @@ var (
 	ptSectionIDs   = 10
 )
 
-// InitItemPT populates the global item drop tables from ItemPT.gsl.
-func InitItemPT(data []byte) {
+// initItemPT populates the global item drop tables from ItemPT.gsl when the parameter files are loaded.
+func initItemPT(data []byte) {
 	// Read the headeers so that we know what the files are and where they're stored.
 	entries := readGSLHeaders(data)
 
@@ -114,6 +120,10 @@ func InitItemPT(data []byte) {
 	if len(entries) != 200 {
 		panic(fmt.Sprintf("expected 200 entries but found %v", len(entries)))
 	}
+
+	ItemTables = make([][][]ItemTableEntry, len(ptEpisodes))
+	ChallengeItemTables = make([][][]ItemTableEntry, len(ptEpisodes))
+	RareItemTables = make([][][]RareTableEntry, len(ptEpisodes))
 
 	// Step through the combinations of item files we need and read the
 	// contents of each file into the corresponding entry in the table.
@@ -147,8 +157,8 @@ func InitItemPT(data []byte) {
 	}
 }
 
-// InitItemPT populates the global item drop tables from ItemRT.gsl.
-func InitItemRT(data []byte) {
+// initItemRT populates the global item drop tables from ItemRT.gsl when the parameter files are loaded.
+func initItemRT(data []byte) {
 	// Read the headeers so that we know what the files are and where they're stored.
 	entries := readGSLHeaders(data)
 

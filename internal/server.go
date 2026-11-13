@@ -21,7 +21,7 @@ import (
 
 // Start initializes all of Archon's servers and blocks, waiting until all of the servers
 // have been gracefully shut down before exiting.
-func Start(ctx context.Context) {
+func Start(ctx context.Context) error {
 	if Config.FilePath == "" {
 		panic("configuration must be initialized before starting the server")
 	} else if Logger == nil {
@@ -40,7 +40,16 @@ func Start(ctx context.Context) {
 	// errors from any shipgate calls during the shutdown process.
 	defer shipgate.Shutdown(ctx)
 
+	// Load the various supporting files shared across server instances.
+	if err := LoadParameterFiles(); err != nil {
+		return err
+	}
+	if err := LoadMapData(); err != nil {
+		return fmt.Errorf("loading map data: %w", err)
+	}
+
 	runServers(ctx)
+	return nil
 }
 
 func runServers(ctx context.Context) {

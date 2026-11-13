@@ -45,9 +45,6 @@ func (s *CharacterServer) Identifier() string {
 }
 
 func (s *CharacterServer) Init(ctx context.Context) error {
-	if err := LoadParameterFiles(); err != nil {
-		return err
-	}
 	return nil
 }
 

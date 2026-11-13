@@ -4,13 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"sync"
 
 	"github.com/dcrodman/archon/internal/commands"
 )
-
-var ErrGameAbandoned = errors.New("all players have left the game")
 
 const MaxPlayersPerGame = 4
 
@@ -19,7 +17,9 @@ type GameEpisode uint8
 const (
 	Episode1 GameEpisode = 1
 	Episode2 GameEpisode = 2
-	Episode4 GameEpisode = 4
+	// Though there is an episode 3 game, it doesn't apply to BlueBurst and the client
+	// always sends a 3 when it means episode 4.
+	Episode4 GameEpisode = 3
 )
 
 type GameMode uint8
@@ -40,19 +40,26 @@ const (
 	Ultimate
 )
 
+// ErrGameAbandoned is used to prevent players from joining a game
+// that has not yet been cleaned up after all other players have left.
+var ErrGameAbandoned = errors.New("all players have left the game")
+
 type Game struct {
 	ID uint8
 
-	Name       [32]uint8
-	Password   [32]uint8
-	Episode    GameEpisode
-	Mode       GameMode
-	Difficulty GameDifficulty
-	RandomSeed uint32
-	Variations [16]commands.JoinGameVariations
+	Name         [32]uint8
+	Password     [32]uint8
+	Episode      GameEpisode
+	Mode         GameMode
+	Difficulty   GameDifficulty
+	RandomSeed   uint32
+	Variations   [16]GameVariations
+	SetDataTable SetDataTable
 
 	// Lock must be held when accessing any of the remaining fields.
 	sync.Mutex
+
+	// Clients is an array of the clients connected to the Game.
 	clients        [MaxPlayersPerGame]*Client
 	currentClients int
 	// playerBursting indicates whether a player is in the process of joining the game.
@@ -61,13 +68,18 @@ type Game struct {
 	// and must be Wait()ed upon until playerBursting is false.
 	burstingCond *sync.Cond
 
-	leaderID  uint8
+	// leaderID is index of the client in the clients array designated as the leader.
+	leaderID uint8
+	// sectionID is that of the leader corresponding to leaderID.
 	sectionID uint8
 
 	inQuest   bool
 	abandoned bool
 }
 
+// NewGame creates a Game using the contents of a CreateGame command. The returned
+// Game is fully initialized and joinable, but does not contain any players and is
+// not registered with any ship server.
 func NewGame(cmd commands.CreateGame) *Game {
 	game := &Game{
 		Episode:    GameEpisode(cmd.Episode),
@@ -87,7 +99,36 @@ func NewGame(cmd commands.CreateGame) *Game {
 		game.Mode = SoloMode
 	}
 
+	// TODO: We'll need to handle quests differently, these only
+	// load the free play maps.
+	game.SetDataTable = SetDataTableFor(game.Mode, game.Difficulty, game.Episode)
+	game.assignVariations()
+
 	return game
+}
+
+// assignVariations creates a different game - whether layout or entities.
+// The client supports different game versions of different areas. For example,
+// Forest1 has one supported layout and 3 or 5 supported variations in terms of
+// where boxes/enemies/etc. (i.e. entities) and the player all spawn.
+func (g *Game) assignVariations() {
+	rs := rand.New(rand.NewPCG(uint64(g.RandomSeed), 0))
+	for floor := range len(g.Variations) {
+		area := FloorIndexToArea(g.Episode, uint8(floor))
+
+		mv, ok := MaxVariations[area]
+		if area == AreaNone || !ok {
+			// Not all episodes have 16 areas, so if we hit one that doesn't exist then default to 0s.
+			continue
+		}
+		v := mv.Multiplayer
+		if g.Mode == SoloMode {
+			v = mv.Solo
+		}
+
+		g.Variations[floor].Layout = rs.Int() % v.Layout
+		g.Variations[floor].Entities = rs.Int() % v.Entities
+	}
 }
 
 func (g *Game) RoomID() uint8 {
@@ -171,7 +212,6 @@ func SendJoinGame(ctx context.Context, g *Game, c *Client, lobbySlotID uint8) er
 		Header: commands.BBHeader{
 			Type: commands.JoinGameType,
 		},
-		Variations: g.Variations,
 		ClientID:   lobbySlotID,
 		DisableUDP: 1,
 		Difficulty: uint8(g.Difficulty),
@@ -185,6 +225,13 @@ func SendJoinGame(ctx context.Context, g *Game, c *Client, lobbySlotID uint8) er
 		joinCmd.ChallengeMode = 1
 	case SoloMode:
 		joinCmd.SoloMode = 1
+	}
+
+	for i, v := range g.Variations {
+		joinCmd.Variations[i] = commands.JoinGameVariations{
+			Layout:   uint32(v.Layout),
+			Entities: uint32(v.Entities),
+		}
 	}
 
 	g.Lock()
@@ -263,47 +310,6 @@ func (g *Game) PlayerFinishedBursting() {
 	// Unblock one of the other clients waiting to join, if any.
 	g.burstingCond.Signal()
 	g.Unlock()
-}
-
-// GenerateVariations creates a different game - whether layout or entities.
-// The client supports different game versions of different areas. For example,
-// Forest1 has one supported layout and 3 or 5 supported entity variations.
-func (g *Game) GenerateVariations() ([16]commands.JoinGameVariations, error) {
-	// There's some weird logic here where the client sends 3 even when you click
-	// on episode 4. Let's just pretend we're in episode 4 for the purpose of variations.
-	ep := g.Episode
-	if ep == 3 {
-		ep = 4
-	}
-
-	v, ok := maxVariations[ep]
-	if !ok {
-		return [16]commands.JoinGameVariations{}, fmt.Errorf("unsupported episode: %d", g.Episode)
-	}
-
-	m := v.Multiplayer
-	if g.Mode == SoloMode {
-		m = v.Solo
-	}
-
-	rs := rand.NewSource(int64(g.RandomSeed))
-
-	var variations [16]commands.JoinGameVariations
-	for i := range variations {
-		// Not all episodes have 16 areas.
-		if i >= len(m) {
-			variations[i].Layout = 1
-			variations[i].Entities = 1
-			continue
-		}
-
-		v := m[i]
-
-		variations[i].Layout = (uint32(rs.Int63()) % v.Layout)
-		variations[i].Entities = (uint32(rs.Int63()) % v.Entities)
-	}
-
-	return variations, nil
 }
 
 // LeaderID returns the slot ID of the current leader.

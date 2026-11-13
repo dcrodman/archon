@@ -78,7 +78,9 @@ func ServerCommand(cmd *cobra.Command, args []string) {
 
 	// Start up the controller to handle all of the resources and server init.
 	fmt.Println("starting server")
-	archon.Start(ctx)
+	if err := archon.Start(ctx); err != nil {
+		fmt.Printf("error starting server: %v\n", err)
+	}
 	fmt.Println("shut down")
 }
 

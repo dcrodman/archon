@@ -52,7 +52,9 @@ type LevelDeltas struct {
 	EXP uint32
 }
 
-func InitLevelTable(data []byte) {
+// initLevelTable initializes LevelTable with the contents of PlyLevelTbl.prs when
+// the parameter files are loaded.
+func initLevelTable(data []byte) {
 	decompressedData, err := prs.Decompress(data)
 	if err != nil {
 		panic(fmt.Sprintf("error decompressing PlyLevelTbl.prs: %v", err))
