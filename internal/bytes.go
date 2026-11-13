@@ -45,7 +45,7 @@ func MarshalStruct(data interface{}) ([]byte, uint16) {
 	val := reflect.ValueOf(data)
 	valKind := val.Kind()
 
-	if valKind == reflect.Ptr {
+	if valKind == reflect.Pointer {
 		val = reflect.ValueOf(data).Elem()
 		valKind = val.Kind()
 	}
@@ -63,7 +63,7 @@ func MarshalStruct(data interface{}) ([]byte, uint16) {
 
 		var err error
 		switch kind := field.Kind(); kind {
-		case reflect.Struct, reflect.Ptr:
+		case reflect.Struct, reflect.Pointer:
 			b, _ := MarshalStruct(field.Interface())
 			err = binary.Write(convertedBytes, binary.LittleEndian, b)
 		default:
@@ -86,7 +86,7 @@ func UnmarshalStruct(data []byte, targetStruct any) {
 func UnmarshalStructWithOrder(data []byte, targetStruct any, order binary.ByteOrder) {
 	targetVal := reflect.ValueOf(targetStruct)
 
-	if valKind := targetVal.Kind(); valKind != reflect.Ptr {
+	if valKind := targetVal.Kind(); valKind != reflect.Pointer {
 		panic("StructFromBytes(): targetStruct must be a " +
 			"ptr to struct, got: " + valKind.String())
 	}
@@ -99,7 +99,7 @@ func UnmarshalStructWithOrder(data []byte, targetStruct any, order binary.ByteOr
 
 		var err error
 		switch field.Kind() {
-		case reflect.Ptr:
+		case reflect.Pointer:
 			err = binary.Read(reader, order, field.Interface())
 		default:
 			err = binary.Read(reader, order, field.Addr().Interface())

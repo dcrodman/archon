@@ -151,7 +151,7 @@ func buildSingleLine(data []uint8, length int, offset uint16) string {
 func unmarshalStruct(data []byte, targetStruct interface{}) {
 	targetVal := reflect.ValueOf(targetStruct)
 
-	if valKind := targetVal.Kind(); valKind != reflect.Ptr {
+	if valKind := targetVal.Kind(); valKind != reflect.Pointer {
 		panic("StructFromBytes(): targetStruct must be a " +
 			"ptr to struct, got: " + valKind.String())
 	}
@@ -164,7 +164,7 @@ func unmarshalStruct(data []byte, targetStruct interface{}) {
 
 		var err error
 		switch field.Kind() {
-		case reflect.Ptr:
+		case reflect.Pointer:
 			err = binary.Read(reader, binary.LittleEndian, field.Interface())
 		default:
 			err = binary.Read(reader, binary.LittleEndian, field.Addr().Interface())
